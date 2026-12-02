@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cartas">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Escáner de cartas Pokémon</title>
+<style>
+:root{--bg:#E9EEF2;--card:#fff;--ink:#121C26;--mute:#5B6B7A;--line:#D3DCE4;--acc:#2F5BFF;--onacc:#fff;--tag:#FFD84A;--tagink:#3A2E00;--bad:#C0392B;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0F161D;--card:#18222C;--ink:#EAF0F5;--mute:#93A3B2;--line:#27343F;--acc:#6C8CFF;--onacc:#0B1220;--tag:#FFD84A;--tagink:#3A2E00;--bad:#FF8A7A;color-scheme:dark}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 ui-rounded,-apple-system,"SF Pro Rounded",system-ui,sans-serif}
+body{padding:env(safe-area-inset-top) 16px calc(88px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto}
+h1{font-size:26px;margin:18px 0 4px;letter-spacing:-.02em}
+.sub{color:var(--mute);margin:0 0 16px;font-size:14px}
+button{font:inherit;border:0;border-radius:14px;padding:14px 16px;cursor:pointer;color:var(--ink);background:var(--card);border:1.5px solid var(--line);width:100%}
+button.main{background:var(--acc);color:var(--onacc);border-color:var(--acc);font-weight:700}
+button.sm{width:auto;padding:6px 12px;border-radius:10px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.scan{display:block;text-align:center;padding:26px 16px;font-size:18px;border-radius:18px;border:2px dashed var(--acc);color:var(--acc);font-weight:700;cursor:pointer;background:var(--card)}
+.scan input{display:none}
+.row{display:flex;gap:8px;margin-top:12px}
+input[type=text]{font:inherit;flex:1;min-width:0;padding:12px 14px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--ink)}
+.status{margin:14px 0;color:var(--mute);font-size:14px;min-height:20px}
+.status.err{color:var(--bad)}
+.panel{background:var(--card);border-radius:18px;padding:16px;margin-top:14px;border:1.5px solid var(--line)}
+.hero{display:flex;gap:14px}
+.hero img{width:44%;border-radius:8px;align-self:flex-start}
+.hero h2{margin:0 0 2px;font-size:20px;letter-spacing:-.01em}
+.meta{color:var(--mute);font-size:14px;margin:0 0 10px}
+.price{display:inline-block;background:var(--tag);color:var(--tagink);font-weight:800;font-size:26px;padding:4px 12px;border-radius:10px;letter-spacing:-.02em}
+.sub2{font-size:14px;color:var(--mute);margin:8px 0 0;line-height:1.7}
+.sub2 b{color:var(--ink)}
+.actions{display:grid;gap:8px;margin-top:14px}
+a{color:var(--acc)}
+.pick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.pick button{padding:6px;font-size:12px;text-align:center;line-height:1.2}
+.pick img{width:100%;border-radius:6px;display:block;margin-bottom:4px}
+.item{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.item:last-child{border:0}
+.item img{width:52px;border-radius:5px}
+.item .t{flex:1;min-width:0}
+.item .t b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .t span{color:var(--mute);font-size:13px}
+.qty{display:flex;align-items:center;gap:6px}
+.qty button{width:34px;height:34px;padding:0;border-radius:10px}
+.total{font-size:34px;font-weight:800;letter-spacing:-.03em;margin:4px 0 0}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line);max-width:520px;margin:0 auto}
+nav button{padding:12px}
+nav button[aria-selected=true]{background:var(--acc);color:var(--onacc);border-color:var(--acc);font-weight:700}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<section id="v-scan">
+  <h1>Escanear carta</h1>
+  <p class="sub">Haz una foto con la carta llenando el encuadre y bien iluminada.</p>
+  <label class="scan">Abrir cámara<input id="file" type="file" accept="image/*" capture="environment"></label>
+  <div class="row">
+    <input id="q" type="text" placeholder="O escribe el nombre: Pikachu" autocapitalize="words" enterkeyhint="search">
+    <button class="main sm" id="go">Buscar</button>
+  </div>
+  <div class="status" id="st" role="status"></div>
+  <div id="out"></div>
+</section>
+
+<section id="v-col" hidden>
+  <h1>Mi colección</h1>
+  <p class="sub" id="count"></p>
+  <div class="panel"><div class="sub" style="margin:0">Valor total (media Cardmarket)</div><div class="total" id="tot">—</div></div>
+  <div class="panel" id="list"></div>
+</section>
+
+<nav role="tablist">
+  <button role="tab" id="t-scan" aria-selected="true">Escanear</button>
+  <button role="tab" id="t-col" aria-selected="false">Colección</button>
+</nav>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+let col=[];
+try{col=JSON.parse(localStorage.getItem('pk_col')||'[]')}catch(e){}
+const persist=()=>{try{localStorage.setItem('pk_col',JSON.stringify(col))}catch(e){}};
+const eur=n=>(n==null||isNaN(n))?'—':n.toLocaleString('es-ES',{style:'currency',currency:'EUR'});
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const status=(m,err)=>{const s=$('#st');s.textContent=m||'';s.className='status'+(err?' err':'')};
+
+/* Pestañas */
+function tab(which){
+  $('#v-scan').hidden=which!=='scan';$('#v-col').hidden=which!=='col';
+  $('#t-scan').setAttribute('aria-selected',which==='scan');$('#t-col').setAttribute('aria-selected',which==='col');
+  if(which==='col')renderCol();window.scrollTo(0,0);
+}
+$('#t-scan').onclick=()=>tab('scan');$('#t-col').onclick=()=>tab('col');
+
+/* OCR */
+let worker;
+async function ocr(canvas){
+  if(!worker){status('Preparando el lector (la primera vez tarda un poco)…');worker=await Tesseract.createWorker('eng')}
+  return (await worker.recognize(canvas)).data.text;
+}
+function load(file){return new Promise((ok,ko)=>{const u=URL.createObjectURL(file),i=new Image();i.onload=()=>ok(i);i.onerror=ko;i.src=u})}
+function strip(img,y0,y1){
+  const w=Math.min(img.naturalWidth,1500),k=w/img.naturalWidth,sh=(y1-y0)*img.naturalHeight;
+  const c=document.createElement('canvas');c.width=w;c.height=Math.max(1,sh*k);
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+  x.drawImage(img,0,y0*img.naturalHeight,img.naturalWidth,sh,0,0,c.width,c.height);return c;
+}
+function cleanName(t){
+  const lines=t.split('\n').map(l=>l.trim()).filter(l=>/[A-Za-zÀ-ÿ]{3,}/.test(l));
+  for(const l0 of lines){
+    const l=l0.replace(/\b(HP|PS)\b.*$/i,'').replace(/^(basic|stage\s*\d|b[aá]sico|fase\s*\d)\s+/i,'')
+      .replace(/[^A-Za-zÀ-ÿ'’.\- ]/g,' ').replace(/\s+/g,' ').trim();
+    if(l.length>=3)return l;
+  }
+  return '';
+}
+function cleanNum(t){
+  const m=t.match(/(\d{1,3})\s*\/\s*(\d{1,3})/);
+  return m?String(parseInt(m[1],10)):'';
+}
+
+/* Búsqueda en la API de Pokémon TCG */
+async function find(name,num){
+  const w=name.split(' ')[0],tries=[];
+  if(num)tries.push(`name:"${name}*" number:${num}`);
+  tries.push(`name:"${name}*"`);
+  if(w!==name){if(num)tries.push(`name:"${w}*" number:${num}`);tries.push(`name:"${w}*"`)}
+  for(const q of tries){
+    const r=await fetch('https://api.pokemontcg.io/v2/cards?pageSize=12&orderBy=-set.releaseDate&q='+encodeURIComponent(q));
+    if(!r.ok)throw new Error('api '+r.status);
+    const j=await r.json();
+    if(j.data&&j.data.length)return j.data;
+  }
+  return [];
+}
+const priceOf=c=>{const p=c.cardmarket&&c.cardmarket.prices;return p?(p.averageSellPrice??p.trendPrice??p.lowPrice??null):null};
+
+async function search(name,num){
+  $('#out').innerHTML='';
+  if(!name){status('No pude leer el nombre. Escríbelo arriba y toca Buscar.',true);return}
+  $('#q').value=name;status('Buscando “'+name+'”…');
+  try{
+    const res=await find(name,num);
+    if(!res.length){status('No encontré “'+name+'”. Corrige el nombre y vuelve a buscar.',true);return}
+    status('');
+    if(res.length===1)show(res[0]);else choose(res);
+  }catch(e){status('No pude conectar con la base de datos. Revisa tu conexión e inténtalo de nuevo.',true)}
+}
+
+function choose(res){
+  $('#out').innerHTML='<div class="panel"><b>Elige tu carta</b><div class="pick">'+res.map((c,i)=>
+    `<button data-i="${i}"><img src="${esc(c.images.small)}" alt="">${esc(c.name)}<br>${esc(c.set.name)} · ${esc(c.number)}</button>`).join('')+'</div></div>';
+  $('#out').querySelectorAll('button').forEach(b=>b.onclick=()=>show(res[b.dataset.i]));
+}
+
+function show(c){
+  const p=c.cardmarket&&c.cardmarket.prices||{};
+  $('#out').innerHTML=`<div class="panel"><div class="hero"><img src="${esc(c.images.small)}" alt="${esc(c.name)}">
+    <div><h2>${esc(c.name)}</h2><p class="meta">${esc(c.set.name)} · ${esc(c.number)}/${esc(c.set.printedTotal)}${c.rarity?'<br>'+esc(c.rarity):''}</p>
+    <span class="price">${eur(priceOf(c))}</span>
+    <p class="sub2">Tendencia <b>${eur(p.trendPrice)}</b><br>Desde <b>${eur(p.lowPrice)}</b>${c.cardmarket?`<br><a href="${esc(c.cardmarket.url)}" target="_blank" rel="noopener">Ver en Cardmarket</a>`:'<br>Sin precio de Cardmarket'}</p></div></div>
+    <div class="actions"><button class="main" id="sv">Guardar en mi colección</button><button id="nx">Solo ver precio · escanear otra</button></div></div>`;
+  $('#sv').onclick=()=>{
+    const f=col.find(x=>x.id===c.id);
+    if(f){f.qty++;f.price=priceOf(c)}else col.push({id:c.id,name:c.name,set:c.set.name,number:c.number,img:c.images.small,price:priceOf(c),url:c.cardmarket&&c.cardmarket.url||'',qty:1});
+    persist();$('#out').innerHTML='';status('Guardada ✓ en tu colección.');
+  };
+  $('#nx').onclick=()=>{$('#out').innerHTML='';$('#q').value='';status('');window.scrollTo(0,0)};
+}
+
+/* Eventos de escaneo */
+$('#file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  $('#out').innerHTML='';status('Leyendo la carta…');
+  try{
+    const img=await load(f);
+    const name=cleanName(await ocr(strip(img,0,.17)));
+    const num=cleanNum(await ocr(strip(img,.86,1)));
+    await search(name,num);
+  }catch(err){status('No pude leer la foto. Prueba con más luz o escribe el nombre.',true)}
+  e.target.value='';
+};
+$('#go').onclick=()=>search($('#q').value.trim(),'');
+$('#q').onkeydown=e=>{if(e.key==='Enter')$('#go').click()};
+
+/* Colección */
+function renderCol(){
+  const n=col.reduce((a,c)=>a+c.qty,0),t=col.reduce((a,c)=>a+(c.price||0)*c.qty,0);
+  $('#count').textContent=n?`${n} carta${n>1?'s':''} · ${col.length} distinta${col.length>1?'s':''}`:'';
+  $('#tot').textContent=eur(t);
+  $('#list').innerHTML=col.length?col.map((c,i)=>`<div class="item"><img src="${esc(c.img)}" alt="">
+    <div class="t"><b>${esc(c.name)}</b><span>${esc(c.set)} · ${esc(c.number)}<br>${eur(c.price)}</span></div>
+    <div class="qty"><button data-a="-" data-i="${i}" aria-label="Quitar una">−</button><b>${c.qty}</b><button data-a="+" data-i="${i}" aria-label="Añadir una">+</button></div></div>`).join('')
+    :'<div class="sub" style="margin:0">Aún no hay cartas. Escanea una y toca “Guardar en mi colección”.</div>';
+  $('#list').querySelectorAll('.qty button').forEach(b=>b.onclick=()=>{
+    const c=col[b.dataset.i];c.qty+=b.dataset.a==='+'?1:-1;
+    if(c.qty<1)col.splice(b.dataset.i,1);persist();renderCol();
+  });
+}
+</script>
+</body>
+</html>
