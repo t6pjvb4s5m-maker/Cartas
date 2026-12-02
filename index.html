@@ -51,6 +51,10 @@ nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px 16p
 nav button{padding:12px}
 nav button[aria-selected=true]{background:var(--acc);color:var(--onacc);border-color:var(--acc);font-weight:700}
 [hidden]{display:none!important}
+.seg{display:grid;gap:6px;margin-top:10px}
+.seg button{text-align:left;padding:10px 12px}
+.seg button[aria-pressed=true]{background:var(--acc);color:var(--onacc);border-color:var(--acc);font-weight:700}
+#pc{width:100%;border-radius:12px;margin-top:12px;display:block}
 </style>
 </head>
 <body>
@@ -73,9 +77,20 @@ nav button[aria-selected=true]{background:var(--acc);color:var(--onacc);border-c
   <div class="panel" id="list"></div>
 </section>
 
+<section id="v-psa" hidden>
+  <h1>Pre-revisión PSA 10</h1>
+  <p class="sub" id="pcard"></p>
+  <label class="scan">Foto de frente<input id="pfile" type="file" accept="image/*" capture="environment"></label>
+  <p class="sub" style="margin-top:8px">Carta recta, bien iluminada y sobre un fondo liso. Mide el grosor del borde amarillo a cada lado.</p>
+  <div class="status" id="pst" role="status"></div>
+  <canvas id="pc" hidden></canvas>
+  <div id="psaq"></div>
+</section>
+
 <nav role="tablist">
   <button role="tab" id="t-scan" aria-selected="true">Escanear</button>
   <button role="tab" id="t-col" aria-selected="false">Colección</button>
+  <button role="tab" id="t-psa" aria-selected="false">PSA 10</button>
 </nav>
 
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
@@ -90,11 +105,12 @@ const status=(m,err)=>{const s=$('#st');s.textContent=m||'';s.className='status'
 
 /* Pestañas */
 function tab(which){
-  $('#v-scan').hidden=which!=='scan';$('#v-col').hidden=which!=='col';
-  $('#t-scan').setAttribute('aria-selected',which==='scan');$('#t-col').setAttribute('aria-selected',which==='col');
-  if(which==='col')renderCol();window.scrollTo(0,0);
+  for(const k of ['scan','col','psa']){$('#v-'+k).hidden=which!==k;$('#t-'+k).setAttribute('aria-selected',which===k)}
+  if(which==='col')renderCol();
+  if(which==='psa'){pcard();qs()}
+  window.scrollTo(0,0);
 }
-$('#t-scan').onclick=()=>tab('scan');$('#t-col').onclick=()=>tab('col');
+['scan','col','psa'].forEach(k=>$('#t-'+k).onclick=()=>tab(k));
 
 /* OCR */
 let worker;
@@ -158,18 +174,20 @@ function choose(res){
 }
 
 function show(c){
+  cur=c;
   const p=c.cardmarket&&c.cardmarket.prices||{};
   $('#out').innerHTML=`<div class="panel"><div class="hero"><img src="${esc(c.images.small)}" alt="${esc(c.name)}">
     <div><h2>${esc(c.name)}</h2><p class="meta">${esc(c.set.name)} · ${esc(c.number)}/${esc(c.set.printedTotal)}${c.rarity?'<br>'+esc(c.rarity):''}</p>
     <span class="price">${eur(priceOf(c))}</span>
     <p class="sub2">Tendencia <b>${eur(p.trendPrice)}</b><br>Desde <b>${eur(p.lowPrice)}</b>${c.cardmarket?`<br><a href="${esc(c.cardmarket.url)}" target="_blank" rel="noopener">Ver en Cardmarket</a>`:'<br>Sin precio de Cardmarket'}</p></div></div>
-    <div class="actions"><button class="main" id="sv">Guardar en mi colección</button><button id="nx">Solo ver precio · escanear otra</button></div></div>`;
+    <div class="actions"><button class="main" id="sv">Guardar en mi colección</button><button id="nx">Solo ver precio · escanear otra</button><button id="ps">Pre-revisar PSA 10</button></div></div>`;
   $('#sv').onclick=()=>{
     const f=col.find(x=>x.id===c.id);
     if(f){f.qty++;f.price=priceOf(c)}else col.push({id:c.id,name:c.name,set:c.set.name,number:c.number,img:c.images.small,price:priceOf(c),url:c.cardmarket&&c.cardmarket.url||'',qty:1});
     persist();$('#out').innerHTML='';status('Guardada ✓ en tu colección.');
   };
   $('#nx').onclick=()=>{$('#out').innerHTML='';$('#q').value='';status('');window.scrollTo(0,0)};
+  $('#ps').onclick=()=>{cur=c;tab('psa')};
 }
 
 /* Eventos de escaneo */
@@ -201,6 +219,57 @@ function renderCol(){
     if(c.qty<1)col.splice(b.dataset.i,1);persist();renderCol();
   });
 }
+
+/* Pre-revisión PSA 10 */
+let cur=null,cen=null;const sel={};
+const F={cen:[1,.3,.03],esq:[1,.4,.05],bor:[1,.45,.05],sup:[1,.35,.03]};
+const pr=v=>Math.round(v*100)+'/'+Math.round((1-v)*100);
+function pcard(){$('#pcard').textContent=cur?`Carta: ${cur.name} · ${cur.set.name} ${cur.number}`:'Orientativa: una foto no ve rayas finas ni marcas de impresión.'}
+function runs(get,n){
+  let st=-1,en=-1,gap=0;
+  for(let i=0;i<n;i++){const[r,g,b]=get(i);
+    if(r>170&&g>140&&b<120&&r-b>90){if(st<0)st=i;en=i;gap=0}else if(st>=0&&++gap>3)break}
+  return(st<0||st>n*.25)?null:en-st+1;
+}
+function measure(img){
+  const W=600,H=Math.round(W*img.naturalHeight/img.naturalWidth),c=$('#pc');
+  c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(img,0,0,W,H);
+  const d=x.getImageData(0,0,W,H).data,px=(X,Y)=>{const k=(Y*W+X)*4;return[d[k],d[k+1],d[k+2]]};
+  const med=a=>{a=a.filter(v=>v!=null).sort((p,q)=>p-q);return a.length>2?a[a.length>>1]:null};
+  const L=[],R=[],T=[],B=[];
+  [.35,.42,.5,.58,.65].forEach(f=>{const Y=Math.round(H*f);L.push(runs(i=>px(i,Y),W));R.push(runs(i=>px(W-1-i,Y),W))});
+  [.3,.4,.5,.6,.7].forEach(f=>{const X=Math.round(W*f);T.push(runs(i=>px(X,i),H));B.push(runs(i=>px(X,H-1-i),H))});
+  const l=med(L),r=med(R),t=med(T),b=med(B);
+  if([l,r,t,b].some(v=>v==null||v<4))return null;
+  const lr=Math.max(l,r)/(l+r),tb=Math.max(t,b)/(t+b);
+  return{lr,tb,worst:Math.max(lr,tb)};
+}
+$('#pfile').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;$('#pst').textContent='Midiendo el centrado…';
+  try{
+    cen=measure(await load(f));$('#pc').hidden=false;
+    $('#pst').textContent=cen?'':'No pude medir el centrado (hace falta ver bien el borde amarillo). Elígelo a ojo.';
+  }catch(err){cen=null;$('#pst').textContent='No pude leer la foto.'}
+  qs();e.target.value='';
+};
+function qs(){
+  const q=(k,t,h,l)=>`<div class="panel"><b>${t}</b><div class="sub" style="margin:2px 0 0">${h}</div><div class="seg">${l.map((s,i)=>`<button data-k="${k}" data-v="${i}" aria-pressed="${sel[k]===i}">${s}</button>`).join('')}</div></div>`;
+  let h='';
+  if(cen)h+=`<div class="panel"><b>Centrado medido</b><div class="sub2">Izq/Der <b>${pr(cen.lr)}</b> · Arr/Abj <b>${pr(cen.tb)}</b><br>PSA 10 pide 55/45 o mejor por delante.</div></div>`;
+  else h+=q('cen','Centrado','Sube la foto o elígelo a ojo: ¿el borde amarillo tiene el mismo grosor en lados opuestos?',['Muy parejo','Algo desigual','Claramente desigual']);
+  h+=q('esq','Esquinas','Míralas de cerca, con zoom.',['Las 4 afiladas','Una con leve blanqueo','Varias con blanqueo o dobladas']);
+  h+=q('bor','Bordes','Busca motas blancas en los cantos.',['Limpios y lisos','Pequeñas marcas','Muchas marcas']);
+  h+=q('sup','Superficie','Inclínala bajo una luz: rayas, huellas, marcas de impresión.',['Sin marcas','Alguna muy leve','Marcas visibles']);
+  const fa=[cen?(cen.worst<=.55?1:cen.worst<=.6?.5:cen.worst<=.65?.15:.03):F.cen[sel.cen],F.esq[sel.esq],F.bor[sel.bor],F.sup[sel.sup]];
+  if(fa.every(v=>v!=null)){
+    const p=Math.round(fa.reduce((a,v)=>a*v,.85)*20)*5,w=['el centrado','las esquinas','los bordes','la superficie'][fa.indexOf(Math.min(...fa))];
+    const txt=p>=55?'Posibilidad alta: vale la pena mirarla con más detalle y valorar mandarla a evaluar.':p>=25?'Posibilidad media: solo merece la pena si la diferencia de precio es grande.':'Posibilidad baja: mejor guárdala sin evaluar.';
+    const ref=cur?`<p class="sub2">Sin evaluar: <b>${eur(priceOf(cur))}</b> en Cardmarket.<br><a href="https://www.ebay.es/sch/i.html?_nkw=${encodeURIComponent(cur.name+' '+cur.set.name+' '+cur.number+' PSA 10')}&LH_Sold=1&LH_Complete=1" target="_blank" rel="noopener">Ver ventas reales de PSA 10 en eBay</a><br>Compáralo con lo que cuesta evaluarla.</p>`:'';
+    h+=`<div class="panel"><div class="sub" style="margin:0">Posibilidad orientativa de PSA 10</div><div class="total">≈ ${p}%</div><p>${txt}</p><p class="sub2">Lo que más la limita: ${w}.</p>${ref}<p class="sub2">Es una estimación: una foto de móvil no ve rayas finas ni marcas de impresión, y no hay garantía.</p></div>`;
+  }
+  $('#psaq').innerHTML=h;
+}
+$('#psaq').onclick=e=>{const b=e.target.closest('button[data-k]');if(!b)return;sel[b.dataset.k]=+b.dataset.v;qs()};
 </script>
 </body>
 </html>
